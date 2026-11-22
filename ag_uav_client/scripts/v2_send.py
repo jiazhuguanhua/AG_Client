@@ -2,12 +2,14 @@
 """Send one local V2 intent to the UAV gateway."""
 import argparse
 import time
+from pathlib import Path
 
 import rospy
-from std_msgs.msg import String
+from sensor_msgs.msg import CompressedImage
+from slicer_air_ground_msgs.msg import V2Command
 
 from ag_uav_client.ros_runtime import init_ros, publish_intent
-from ag_uav_client.v2 import INTENT, OPERATIONS, validate
+from ag_uav_client.v2 import INTENT, MAX_JPEG_BYTES, OPERATIONS, validate
 
 
 def main():
@@ -23,6 +25,7 @@ def main():
     parser.add_argument('--revision', type=int)
     parser.add_argument('--altitude-m', type=float)
     parser.add_argument('--image-id')
+    parser.add_argument('--image', type=Path, help='JPEG to attach to REPORT_QR or SET_TARGET')
     args = parser.parse_args(rospy.myargv()[1:])
     command = dict(op=args.op, task_id=args.task_id)
     point = {key: getattr(args, key) for key in ('lat', 'lon', 'image_id')
@@ -38,12 +41,21 @@ def main():
         command['mvp_id'] = args.mvp_id
     if args.before_id is not None:
         command['before_id'] = args.before_id
+    if args.image:
+        try:
+            with args.image.open('rb') as stream:
+                data = stream.read(MAX_JPEG_BYTES + 1)
+            image = CompressedImage(format='jpeg', data=data)
+            image.header.stamp = rospy.Time.from_sec(args.measured_at) if args.measured_at else rospy.Time.from_sec(time.time())
+            command['image'] = image
+        except (OSError, ValueError, OverflowError) as exc:
+            parser.error(str(exc))
     try:
         validate(command, wire=False)
     except ValueError as exc:
         parser.error(str(exc))
     init_ros(rospy, name='ag_v2_send')
-    publisher = rospy.Publisher(INTENT, String, queue_size=1, latch=False)
+    publisher = rospy.Publisher(INTENT, V2Command, queue_size=1, latch=False)
     publish_intent(rospy, publisher, command)
     time.sleep(.2)
     print('一次意图已提交给 UAV gateway，请看 UAV/UGV state。')

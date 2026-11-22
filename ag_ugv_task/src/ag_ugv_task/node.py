@@ -1,6 +1,6 @@
 """Bridge V2 route edits to the UGV's existing single-Action executor."""
+import copy
 import importlib
-import json
 from pathlib import Path
 import queue
 import sys
@@ -9,9 +9,10 @@ import time
 import roslib.packages
 import rospkg
 import rospy
-from std_msgs.msg import String
+from slicer_air_ground_msgs.msg import V2Command, V2State
 
-from ag_uav_client.v2 import COMMAND, STATE, decode, number, snapshot, validate, vehicle_position
+from ag_uav_client.v2 import COMMAND, QR_CAPTURE, STATE, number, snapshot, validate, vehicle_position
+from ag_uav_client.v2_ros import command_from_ros, state_to_ros
 
 from .executor import TaskExecutor
 from .navigation import RosNavigation
@@ -43,14 +44,15 @@ class GroundNode:
         self.qr_task_id = None
         self.qr_reports = {}
         self.inbox = queue.Queue(maxsize=64)
-        self.publisher = rospy.Publisher(STATE, String, queue_size=1, latch=True)
-        self.subscriber = rospy.Subscriber(COMMAND, String, self.receive, queue_size=64)
+        self.publisher = rospy.Publisher(STATE, V2State, queue_size=1, latch=True)
+        self.qr_capture = rospy.Publisher(QR_CAPTURE, V2Command, queue_size=8, latch=True)
+        self.subscriber = rospy.Subscriber(COMMAND, V2Command, self.receive, queue_size=64, buff_size=1024 * 1024)
         self.last_signature = None
         self.published = float('-inf')
 
     def receive(self, message):
         try:
-            self.inbox.put_nowait((message.data, rospy.Time.now().to_sec()))
+            self.inbox.put_nowait((message, rospy.Time.now().to_sec()))
         except queue.Full:
             rospy.logwarn_throttle(2, 'V2 task command queue is full')
 
@@ -62,6 +64,8 @@ class GroundNode:
             self.qr_task_id = task_id
             self.qr_reports.clear()
         report = dict(report, task_id=task_id)
+        if 'image' in command:
+            report['image'] = command['image']
         previous = self.qr_reports.get(report['qr_id'])
         if previous is not None:
             if report['revision'] < previous['revision']:
@@ -71,10 +75,9 @@ class GroundNode:
         self.qr_reports[report['qr_id']] = report
         return dict(accepted=True)
 
-    def process(self, raw, received_at):
-        command = {}
+    def process(self, message, received_at):
+        command = command_from_ros(message)
         try:
-            command = decode(raw)
             if command.get('op') == 'REPORT_QR':
                 result = self.report_qr(command)
             else:
@@ -97,6 +100,8 @@ class GroundNode:
             self.last_qr_report = receipt
         else:
             self.last_command = receipt
+        if result['accepted'] and 'image' in command:
+            self.qr_capture.publish(message)
         self.publish_if_changed()
 
     def publish_if_changed(self):
@@ -116,13 +121,13 @@ class GroundNode:
         summary = dict(task_id=self.route.task_id, phase=phase, reason=reason,
                        active=active, mvps=self.route.mvps, target=self.route.target,
                        last_command=self.last_command, last_qr_report=self.last_qr_report,
-                       qr_reports=list(self.qr_reports.values()))
-        signature = json.dumps(summary, sort_keys=True)
+                       qr_reports=[{key: value for key, value in report.items() if key != 'image'}
+                                   for report in self.qr_reports.values()])
         now = time.monotonic()
-        if signature != self.last_signature or now - self.published >= 1.0:
+        if summary != self.last_signature or now - self.published >= 1.0:
             data = snapshot('ugv', rospy.Time.now().to_sec(), self.position(), **summary)
-            self.publisher.publish(String(data=json.dumps(data, ensure_ascii=False, allow_nan=False)))
-            self.last_signature, self.published = signature, now
+            self.publisher.publish(state_to_ros(data))
+            self.last_signature, self.published = copy.deepcopy(summary), now
 
     def run(self):
         try:

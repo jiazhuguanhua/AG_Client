@@ -1,0 +1,14 @@
+uint8 version
+string vehicle_id
+float64 updated_at
+slicer_air_ground_msgs/V2Position vehicle_position
+string task_id
+string phase
+string reason
+slicer_air_ground_msgs/V2RoutePoint active_point
+slicer_air_ground_msgs/V2RoutePoint[] remaining_mvps
+bool has_target
+slicer_air_ground_msgs/V2Point target
+slicer_air_ground_msgs/V2Receipt last_command
+slicer_air_ground_msgs/V2QrReport[] qr_reports
+slicer_air_ground_msgs/V2Receipt last_qr_report

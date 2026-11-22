@@ -10,6 +10,7 @@
   <depend>roslib</depend>
   <depend>rospy</depend>
   <depend>std_msgs</depend>
+  <depend>slicer_air_ground_msgs</depend>
   <exec_depend>python3-rospkg</exec_depend>
   <exec_depend>ugv_navigation</exec_depend>
   <exec_depend>ugv_slicer_control</exec_depend>

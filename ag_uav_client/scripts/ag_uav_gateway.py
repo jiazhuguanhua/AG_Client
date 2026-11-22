@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Stamp local V2 intents and publish UAV telemetry."""
-import json
 import threading
 import time
 
 import rospy
 from sensor_msgs.msg import NavSatFix
+from slicer_air_ground_msgs.msg import V2Command, V2State
 from std_msgs.msg import String
 
 from ag_uav_client.v2 import (
-    COMMAND, INTENT, UAV_STATE, coordinates, decode, snapshot, validate, vehicle_position,
+    COMMAND, INTENT, UAV_STATE, coordinates, snapshot, validate, vehicle_position,
 )
+from ag_uav_client.v2_ros import command_from_ros, command_to_ros, state_to_ros
 
 
 class UavGateway:
@@ -21,10 +22,10 @@ class UavGateway:
         self.last_qr_report = None
         self.fix = None
         self.flight_phase = None
-        self.command = rospy.Publisher(COMMAND, String, queue_size=32, latch=False)
-        self.state = rospy.Publisher(UAV_STATE, String, queue_size=1, latch=True)
+        self.command = rospy.Publisher(COMMAND, V2Command, queue_size=32, latch=False)
+        self.state = rospy.Publisher(UAV_STATE, V2State, queue_size=1, latch=True)
         self.inputs = [
-            rospy.Subscriber(INTENT, String, self.send, queue_size=32),
+            rospy.Subscriber(INTENT, V2Command, self.send, queue_size=32),
             rospy.Subscriber(rospy.get_param('~fix_topic', '/uav/fix'), NavSatFix, self.on_fix, queue_size=1),
             rospy.Subscriber(rospy.get_param('~phase_topic', '/uav/phase'), String, self.on_phase, queue_size=1),
         ]
@@ -47,14 +48,14 @@ class UavGateway:
 
     def send(self, message):
         try:
-            command = validate(decode(message.data), wire=False)
+            command = validate(command_from_ros(message, wire=False), wire=False)
             with self.lock:
                 if not self.command.get_num_connections():
                     rospy.logwarn('V2 intent not sent: no subscriber on %s', COMMAND)
                     return
                 self.sequence = max(self.sequence + 1, time.time_ns() // 1000)
                 command.update(version=2, seq=self.sequence, sent_at=rospy.Time.now().to_sec())
-                self.command.publish(String(data=json.dumps(validate(command), allow_nan=False)))
+                self.command.publish(command_to_ros(command))
                 receipt = {key: command[key] for key in ('task_id', 'op', 'seq', 'sent_at')}
                 receipt.update(accepted=None, received_at=None, reason=None)
                 if command['op'] == 'REPORT_QR':
@@ -76,7 +77,7 @@ class UavGateway:
         last = self.last_command
         data = snapshot('uav', now, position, phase=phase, task_id=last['task_id'] if last else None,
                         last_command=last, last_qr_report=self.last_qr_report)
-        self.state.publish(String(data=json.dumps(data, ensure_ascii=False, allow_nan=False)))
+        self.state.publish(state_to_ros(data))
 
     def publish_state(self, _event):
         with self.lock:

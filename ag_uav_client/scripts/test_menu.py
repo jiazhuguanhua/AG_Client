@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Interactive V2 tester. All commands go through the running UAV gateway."""
+import json
 import threading
 import time
 import uuid
 
 import rosgraph
 import rospy
-from std_msgs.msg import String
+from slicer_air_ground_msgs.msg import V2Command, V2State
 
 from ag_uav_client.ros_runtime import init_ros, publish_intent
-from ag_uav_client.v2 import INTENT, STATE, UAV_STATE, decode, number
+from ag_uav_client.v2 import INTENT, STATE, UAV_STATE, number
+from ag_uav_client.v2_ros import state_from_ros
 
 OPERATIONS = {
     '2': 'SET_TARGET', '3': 'INSERT_MVP', '4': 'DEL_MVP', '5': 'UPDATE_MVP',
@@ -26,22 +28,19 @@ class StateReader:
         self.frames = {}
         self.counter = 0
         self.subscribers = [
-            rospy.Subscriber(topic, String, self.receive, callback_args=vehicle, queue_size=1)
+            rospy.Subscriber(topic, V2State, self.receive, callback_args=vehicle, queue_size=1)
             for vehicle, topic in TOPICS.items()
         ]
 
     def receive(self, message, vehicle):
-        try:
-            state = decode(message.data)
-        except ValueError:
-            return
+        state = state_from_ros(message)
         stamp = state.get('updated_at')
         if (state.get('version') != 2 or state.get('vehicle_id') != vehicle
                 or not number(stamp) or stamp <= 0):
             return
         with self.changed:
             self.counter += 1
-            self.frames[vehicle] = (self.counter, state, message.data)
+            self.frames[vehicle] = (self.counter, state)
             self.changed.notify_all()
 
     def fresh_frame(self, vehicle):
@@ -51,10 +50,10 @@ class StateReader:
             while not rospy.is_shutdown():
                 frame = self.frames.get(vehicle)
                 if frame:
-                    counter, state, raw = frame
+                    counter, state = frame
                     age = rospy.Time.now().to_sec() - state['updated_at']
                     if counter > after and 0 <= age <= 2.:
-                        return state, raw
+                        return state
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
@@ -84,7 +83,7 @@ def read_intent(operation, last_task):
 def main():
     init_ros(rospy, name='ag_v2_test_menu')
     reader = StateReader()
-    publisher = rospy.Publisher(INTENT, String, queue_size=1, latch=False)
+    publisher = rospy.Publisher(INTENT, V2Command, queue_size=1, latch=False)
     print(f'UAV → UGV V2 测试 · {rosgraph.get_master_uri()}')
     print('发送操作将提交给 UAV gateway，可能使已就绪的小车行驶。')
     last_task = None
@@ -106,8 +105,8 @@ def main():
             elif choice not in ('1', '9'):
                 print('请选择菜单中的编号。')
                 continue
-            state, raw = reader.fresh_frame(vehicle)
-            print(raw, flush=True)
+            state = reader.fresh_frame(vehicle)
+            print(json.dumps(state, ensure_ascii=False, indent=2), flush=True)
             if vehicle == 'ugv':
                 phase, task = state.get('phase'), state.get('task_id')
                 if phase in ('STOPPED', 'COMPLETED') and task == last_task:

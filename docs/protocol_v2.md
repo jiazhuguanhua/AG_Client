@@ -6,16 +6,16 @@
 
 | 话题 | 类型 | 流向 |
 |---|---|---|
-| `/air_ground/v2/uav_intent` | `std_msgs/String` JSON | UAV 本机的调用方 → UAV gateway |
-| `/air_ground/v2/command` | `std_msgs/String` JSON | UAV gateway → UGV |
-| `/air_ground/v2/state` | `std_msgs/String` JSON | UGV → UAV |
-| `/air_ground/v2/uav_state` | `std_msgs/String` JSON | UAV → UGV |
+| `/air_ground/v2/uav_intent` | `slicer_air_ground_msgs/V2Command` | UAV 本机的调用方 → UAV gateway |
+| `/air_ground/v2/command` | `slicer_air_ground_msgs/V2Command` | UAV gateway → UGV |
+| `/air_ground/v2/state` | `slicer_air_ground_msgs/V2State` | UGV → UAV |
+| `/air_ground/v2/uav_state` | `slicer_air_ground_msgs/V2State` | UAV → UGV |
 
-默认 FKIE 只同步后三项。本地 intent 留在 UAV。部署和话题验收见 [实现与操作指南](implementation_guide.md)。
+FKIE 同步 command、state 和 uav_state。本地 intent 留在 UAV。UGV 的本地话题 `/air_ground/v2/qr_capture`（`V2Command`，锁存最近一条）发布车端已受理且含图的命令。两端应从同一版本重新构建消息包后重启 V2 节点。部署和话题验收见 [实现与操作指南](implementation_guide.md)。
 
 ## 命令
 
-所有本地 intent 都带 `op` 和由任务发起方创建的 `task_id`。gateway 加 `version: 2`、递增整数 `seq` 和 `sent_at`（ROS 时间秒），一次发送。车端当前只接受一个逻辑命令源，按 `seq` 忽略旧消息。正常运行时使用同一 gateway 序列；系统时钟回拨或重启后要避免序号倒退。命令非锁存，断线不补发，没有自动重试或重放。
+所有本地 intent 都带 `op` 和由任务发起方创建的 `task_id`。填写 `point` 或 `target` 时同时设置对应的 `has_point` 或 `has_target`。gateway 加 `version: 2`、递增整数 `seq` 和 `sent_at`（ROS 时间秒），一次发送。车端当前只接受一个逻辑命令源，按 `seq` 忽略旧消息。正常运行时使用同一 gateway 序列；系统时钟回拨或重启后要避免序号倒退。命令非锁存，断线不补发，没有自动重试或重放。
 
 | `op` | 额外字段 | 行为 |
 |---|---|---|
@@ -30,9 +30,11 @@
 
 坐标是 WGS84 地面点。MVP ID 在同一任务内不重复使用；已经过或已删除的 ID 不能再修改。用 SET_TARGET 创建导航任务。STOP 或完成后用新的任务 ID；STOPPING 时不接受改路线或恢复。若丢了一条增量命令，以 UGV 快照为准，由上层决定下一步；第一版无路线快照替换和历史查询。
 
-`REPORT_QR` 的 `task_id` 使用巡检任务 ID，`qr_id` 使用二维码原文，`measured_at` 是采样的 ROS 时间（秒），`altitude_m` 是 WGS84 椭球高（米）。车端保存最近一次有效上报所对应的巡检任务内的展示点，按 `qr_id` 更新。相同版本且字段相同的再次上报会受理，旧版本或同版本内容冲突会拒绝。更新测量值或图片标识时递增 `revision`。
+`REPORT_QR` 的 `task_id` 使用巡检任务 ID，`qr_id` 使用二维码原文，`measured_at` 是采样的 ROS 时间（秒），`altitude_m` 是 WGS84 椭球高（米）。车端保存最近一次有效上报所对应的巡检任务内的展示点，按 `qr_id` 更新。相同版本且字段相同的再次上报会受理，旧版本或同版本内容冲突会拒绝。更新测量值、图片或图片标识时递增 `revision`。
 
-`image_id` 是可选的非空字符串，最长 128 字符，用于关联后续独立传输的图片。本协议只传标识。更新导航终点的图片标识会更新 `target` 状态，坐标相同时继续执行当前导航段。
+`REPORT_QR` 和 `SET_TARGET` 均可通过命令的 `image` 字段携带 `sensor_msgs/CompressedImage`。图片使用 JPEG，最大 512 KiB，保留原始图像的 `header.stamp` 和 `header.frame_id`。巡检使用确认坐标时对应的拍摄帧，以二维码中心做 2 倍放大并保留原画布尺寸。图像数据为空时仍可提交有效坐标。状态心跳只携带可选的 `image_id`，相机来源的 ID 在巡检任务内使用二维码原文。
+
+受理的图片由车端本地 `/air_ground/v2/qr_capture` 发布，应用可按 `task_id` 和 `image_id` 关联。更新导航终点的图片标识会更新 `target` 状态，坐标相同时继续执行当前导航段。
 
 ## 执行与状态
 
@@ -43,11 +45,11 @@
 | 字段 | 含义 |
 |---|---|
 | `version`、`vehicle_id`、`updated_at` | 协议版本、`ugv` 或 `uav`、本帧时间（ROS 时间秒）。 |
-| `vehicle_position` | `lat`、`lon`、`measured_at`、`valid`。无有效新鲜坐标时为 null 坐标。UGV 读车端已补偿的 RTK 观测，UAV 读配置的 NavSatFix。 |
-| `task_id`、`phase`、`reason` | 任务 ID、车型自己的状态及原因。UGV 有 IDLE、READY、SWITCHING、EXECUTING、PAUSING、PAUSED、STOPPING、STOPPED、COMPLETED、BLOCKED。UAV phase 来自可选状态源，缺省为 null。 |
-| `active_point` | UGV 当前实际派发的段，含 `kind: MVP/TARGET`、`mvp_id`（终点时 null）、`lat`、`lon`，无活动段为 null。切换时可暂时显示正在取消的旧点。 |
-| `remaining_mvps`、`target` | 有序的 `{mvp_id,lat,lon}` 和 `{lat,lon}` 终点。终点可能带有 `image_id`。UAV 不拥有车端路线，其相应字段为空。 |
-| `last_command` | `task_id`、`seq`、`op`、`sent_at`、`received_at`、`accepted`、`reason`。UGV 显示最近处理的一条，UAV 只显示最后发布的一条，接受与接收时间在 UAV 上为 null。 |
+| `vehicle_position` | `lat`、`lon`、`measured_at`、`valid`。`valid=false` 时忽略坐标。UGV 读车端已补偿的 RTK 观测，UAV 读配置的 NavSatFix。 |
+| `task_id`、`phase`、`reason` | 任务 ID、车型自己的状态及原因。UGV 有 IDLE、READY、SWITCHING、EXECUTING、PAUSING、PAUSED、STOPPING、STOPPED、COMPLETED、BLOCKED。UAV phase 来自可选状态源，缺省为空字符串。 |
+| `active_point` | UGV 当前实际派发的段，含 `kind: MVP/TARGET`、`mvp_id`（终点时为空字符串）、`lat`、`lon`，无活动段时 `kind` 为空字符串。切换时可暂时显示正在取消的旧点。 |
+| `remaining_mvps`、`target` | 有序的 `{mvp_id,lat,lon}` 和 `{lat,lon}` 终点。以 `has_target` 判断终点是否存在，终点可能带有 `image_id`。UAV 不拥有车端路线，其相应字段为空。 |
+| `last_command` | `task_id`、`seq`、`op`、`sent_at`、`received_at`、`accepted`、`reason`。UGV 显示最近处理的一条，UAV 只显示最后发布的一条，UAV 的 `processed=false`、`received_at=0`。两端均以 `seq=0` 表示尚无记录。 |
 | `qr_reports` | UGV 最近一轮巡检的展示点列表，每条含 `task_id` 和 `qr` 的字段。UGV 显示程序可订阅 `/air_ground/v2/state` 读取。 |
 | `last_qr_report` | 最近一次 `REPORT_QR` 的状态，字段同 `last_command`，另含 `qr_id`。UGV 的 `accepted` 表示已更新展示数据。 |
 

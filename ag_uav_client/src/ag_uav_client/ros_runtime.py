@@ -1,9 +1,9 @@
 """Shared ROS startup and V2 local intent publication."""
-import json
 import signal
 import time
 
-from .v2 import INTENT, validate
+from .v2 import INTENT
+from .v2_ros import command_to_ros
 
 
 class _InitializationTimeout(BaseException):
@@ -28,11 +28,10 @@ def init_ros(rospy, timeout=5., name='ag_client'):
 
 def publish_intent(rospy, publisher, intent):
     """Submit to the local gateway. Return does not imply UGV acceptance."""
-    payload = json.dumps(validate(intent, wire=False), allow_nan=False)
+    payload = command_to_ros(intent, wire=False)
     deadline = time.monotonic() + 3.
     while not publisher.get_num_connections():
         if rospy.is_shutdown() or time.monotonic() >= deadline:
             raise TimeoutError(f'{INTENT} 没有连接到 UAV gateway，请先启动 uav.launch')
         time.sleep(.05)
-    from std_msgs.msg import String
-    publisher.publish(String(data=payload))
+    publisher.publish(payload)

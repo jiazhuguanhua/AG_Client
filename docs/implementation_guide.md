@@ -4,7 +4,7 @@ UAV 和 UGV 都直接在宿主机运行 ROS Noetic。两端各用自己的 ROS m
 
 ## 构建
 
-两端安装 ROS Noetic、`fkie_master_discovery` 和 `fkie_master_sync`。将本仓库放进对应 catkin 工作区的 `src/`。
+两端安装 ROS Noetic、`fkie_master_discovery` 和 `fkie_master_sync`。将本仓库的同一版本放进两端 catkin 工作区的 `src/`，重新编译并重启 V2 节点。
 
 **UAV** 在 catkin 工作区根目录构建。
 
@@ -71,9 +71,9 @@ rosrun ag_uav_client v2_send.py INSERT_MVP run-01 --mvp-id p1 --lat "$MVP_LAT" -
 rosrun ag_uav_client v2_send.py PAUSE run-01
 ```
 
-重复 `SET_TARGET run-01` 更新同一任务的终点。程序可向 UAV 本机 `/air_ground/v2/uav_intent` 发布 JSON，例如 `{"op":"SET_TARGET","task_id":"run-01","target":{"lat":31.94,"lon":118.78}}`。在 UGV 的 `last_command` 看是否受理，在 `phase` 和 `active_point` 看是否执行。现有 maxt 的二维码下发仍使用 V1，不能作为 V2 发送入口。
+重复 `SET_TARGET run-01` 更新同一任务的终点。程序向 UAV 本机 `/air_ground/v2/uav_intent` 发布 `slicer_air_ground_msgs/V2Command`。现有 maxt 二维码巡检也通过该入口下发。在 UGV 的 `last_command` 看是否受理，在 `phase` 和 `active_point` 看是否执行。
 
-`MEASURED_AT` 填采样的 ROS 时间秒数。UGV 状态的 `qr_reports` 包含展示点。终点与展示点均支持可选的 `--image-id`。
+`MEASURED_AT` 填测量的 ROS 时间秒数。终点与展示点均支持 `--image /path/to/photo.jpg` 及可选的 `--image-id`。巡检会自动附上同一拍摄帧生成的 JPEG。UGV 显示程序可从 `/air_ground/v2/state` 读取展示点，并订阅 UGV 本机的 `/air_ground/v2/qr_capture` 取得已受理的 JPEG。
 
 ## 实现边界与离线测试
 

@@ -1,12 +1,14 @@
-"""Minimal ROS-independent JSON contract for the air/ground V2 topics."""
+"""ROS-independent command validation and state data model for the air/ground V2 topics."""
 import math
 
-from .protocol import ProtocolError, loads_json, point
+from .protocol import ProtocolError, point
 
 COMMAND = '/air_ground/v2/command'
 STATE = '/air_ground/v2/state'
 UAV_STATE = '/air_ground/v2/uav_state'
 INTENT = '/air_ground/v2/uav_intent'
+QR_CAPTURE = '/air_ground/v2/qr_capture'  # Local to the UGV master.
+MAX_JPEG_BYTES = 512 * 1024
 OPERATIONS = {
     'SET_TARGET': {'target'},
     'REPORT_QR': {'qr'},
@@ -58,22 +60,13 @@ def qr_report(value):
     if not number(stamp) or stamp <= 0:
         raise ProtocolError('measured_at must be a positive timestamp')
     if type(revision) is not int or not 1 <= revision <= MAX_SEQ:
-        raise ProtocolError('revision must be a positive JSON-safe integer')
+        raise ProtocolError('revision must be a positive V2 sequence-range integer')
     if 'altitude_m' in value:
         if not number(value['altitude_m']):
             raise ProtocolError('altitude_m must be finite')
         result['altitude_m'] = value['altitude_m']
     result.update(qr_id=_id(value['qr_id'], 'qr_id'), measured_at=stamp, revision=revision)
     return result
-
-
-def decode(raw):
-    if len(raw.encode('utf-8')) > 16384:
-        raise ProtocolError('message exceeds 16 KiB')
-    value = loads_json(raw)
-    if not isinstance(value, dict):
-        raise ProtocolError('message must be a JSON object')
-    return value
 
 
 def validate(value, wire=True):
@@ -87,11 +80,13 @@ def validate(value, wire=True):
             raise ProtocolError('version must be 2')
         seq, stamp = value.get('seq'), value.get('sent_at')
         if type(seq) is not int or not 1 <= seq <= MAX_SEQ:
-            raise ProtocolError('seq must be a positive JSON-safe integer')
+            raise ProtocolError('seq must be a positive V2 sequence-range integer')
         if not number(stamp) or stamp <= 0:
             raise ProtocolError('sent_at must be a positive timestamp')
     required = base | OPERATIONS[op]
     supported = required | ({'before_id'} if op == 'INSERT_MVP' else set())
+    if op in ('SET_TARGET', 'REPORT_QR'):
+        supported |= {'image'}
     if not required <= value.keys() <= supported:
         raise ProtocolError('missing or unexpected fields for ' + op)
 
@@ -105,6 +100,12 @@ def validate(value, wire=True):
         out['point'] = coordinates(out['point'])
     if 'qr' in out:
         out['qr'] = qr_report(out['qr'])
+    if 'image' in out:
+        image = out['image']
+        if (image.format != 'jpeg' or not 4 <= len(image.data) <= MAX_JPEG_BYTES
+                or bytes(image.data[:2]) != b'\xff\xd8' or bytes(image.data[-2:]) != b'\xff\xd9'
+                or image.header.stamp.is_zero()):
+            raise ProtocolError('image must be a stamped JPEG of at most 512 KiB')
     return out
 
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Exercise both V2 nodes on a private loopback ROS master and fake navigator."""
-import json
 import os
 import signal
 import socket
@@ -78,8 +77,9 @@ def wait_for(check, label, timeout=5):
 def run(executor_type):
     import rospy
     from sensor_msgs.msg import NavSatFix
-    from std_msgs.msg import String
-    from ag_uav_client.v2 import STATE, UAV_STATE, vehicle_position
+    from slicer_air_ground_msgs.msg import V2Command, V2State
+    from ag_uav_client.v2_ros import state_from_ros
+    from ag_uav_client.v2 import QR_CAPTURE, STATE, UAV_STATE, vehicle_position
     from ag_ugv_task.node import GroundNode
 
     rospy.init_node('ag_v2_integration_test')
@@ -91,9 +91,11 @@ def run(executor_type):
     last = {}
     observed = [0]
     def record(msg, key):
-        last[key] = json.loads(msg.data)
-    listeners = [rospy.Subscriber(topic, String, record, callback_args=key)
+        last[key] = state_from_ros(msg)
+    listeners = [rospy.Subscriber(topic, V2State, record, callback_args=key)
                  for topic, key in [(STATE, 'ugv'), (UAV_STATE, 'uav')]]
+    images = []
+    listeners.append(rospy.Subscriber(QR_CAPTURE, V2Command, images.append, queue_size=8))
 
     def state(check, label):
         return wait_for(lambda: last.get('ugv') if check(last.get('ugv', {})) else None, label)
@@ -127,14 +129,24 @@ def run(executor_type):
 
         first_qr = dict(qr_id='QR002', lat=30, lon=118, measured_at=1, revision=1,
                         altitude_m=40, image_id='qr002-photo')
-        receipt = send('REPORT_QR', **first_qr)
+        # Payload validation here checks framing. The scanner contract decodes the real JPEG.
+        payload = bytes.fromhex('ffd8ffe000104a46494600010100000100010000ffd9')
+        from pathlib import Path
+        with tempfile.TemporaryDirectory(prefix='ag-v2-photo-') as directory:
+            photo = Path(directory) / 'evidence.jpg'
+            photo.write_bytes(payload)
+            receipt = send('REPORT_QR', image=photo, **first_qr)
         assert receipt['qr_id'] == 'QR002'
+        image = wait_for(lambda: images and images[-1], 'accepted UGV JPEG')
+        assert (image.seq, image.image.header.stamp, image.image.format, bytes(image.image.data)) == (
+            receipt['seq'], rospy.Time(1), 'jpeg', payload)
         state(lambda s: s.get('qr_reports') == [dict(first_qr, task_id='line')], 'first QR report')
         wait_for(lambda: (last.get('uav', {}).get('last_qr_report') or {}).get('seq') == receipt['seq'],
                  'UAV QR send status')
         assert last['ugv']['phase'] == 'IDLE' and last['ugv']['last_command'] is None
         assert last['uav']['task_id'] is None and not backend.goals
-        send('REPORT_QR', **first_qr)
+        conflict = send('REPORT_QR', accepted=False, **first_qr)
+        assert conflict['reason'] == 'QR_REVISION_CONFLICT'
         assert len(last['ugv']['qr_reports']) == 1
         changed_qr = dict(first_qr, revision=2, image_id='qr002-new-photo')
         send('REPORT_QR', **changed_qr)
@@ -196,7 +208,7 @@ def run(executor_type):
         stopped = state(lambda s: s.get('phase') == 'STOPPED', 'stopped')
         assert stopped['target'] is None and stopped['active_point'] is None
         send('RESUME', task='next', accepted=False)
-        print('PASS: all 8 operations, QR reports and image IDs, arrival and confirmed stop')
+        print('PASS: all 8 operations, QR reports, JPEG bytes and revision conflicts, arrival and confirmed stop')
     finally:
         rospy.signal_shutdown('test finished')
         worker.join(timeout=4)

@@ -21,9 +21,8 @@ import rospy
 from ag_uav.msg import DeviceState, QrInfo, QrReport, QrReports
 from ag_uav.srv import GetQrInfo, GetQrReports, UploadQrInfo, UploadQrReport
 from geometry_msgs.msg import PoseStamped
-from mavros_msgs.msg import State
 from sensor_msgs.msg import NavSatFix, NavSatStatus
-from slicer_interfaces.msg import UgvStatus
+from std_msgs.msg import Bool
 
 
 UGV_STATUS_TOPIC = "/integration/slicer/status"
@@ -115,6 +114,9 @@ def client_main(conn, parent_conn, env, role):
             rospy.Subscriber(f"/{name}/{source}_state", DeviceState, received, callback_args=source)
             for source in latest
         ]
+        latest["qr_delivery"] = None
+        subscribers.append(rospy.Subscriber(f"/{name}/qr_delivery_confirmed", Bool, received,
+                                            callback_args="qr_delivery"))
         publishers = {}
         conn.send((True, None))
         while True:
@@ -269,6 +271,8 @@ class RosIntegrationTest(unittest.TestCase):
         upload(ugv, "upload_qr_info", QrInfo.REPORT_QR, "report mission")
         upload(ugv, "upload_qr_info", QrInfo.TARGET_QR, "目标 v2")
         self.assertFalse(report_status(QrReports.WAITING_MSG_TIMEOUT, 0b111).reports)
+        wait_for("offline upload remains unconfirmed",
+                 lambda: ugv.call("state", "qr_delivery") == Bool(False), timeout=4)
 
         expected_infos = {QrInfo.TARGET_QR: "目标 v2", QrInfo.REPORT_QR: "report mission"}
 
@@ -282,6 +286,8 @@ class RosIntegrationTest(unittest.TestCase):
         )
         uav.call("wait", "get_qr_info", "upload_qr_report")
         wait_for("both QR instructions sent before the UAV started", check_infos)
+        wait_for("UGV sees confirmation of its QR snapshot",
+                 lambda: ugv.call("state", "qr_delivery") == Bool(True))
         self.assertEqual(qr_infos(), qr_infos())
 
         self.check_state_exchange(ugv, uav)
@@ -306,10 +312,18 @@ class RosIntegrationTest(unittest.TestCase):
         complete = report_status(QrReports.GET_MSG_GOOD, 0)
         self.assertEqual(report_entries(complete), expected_reports)
         self.assertEqual(ugv.call("get_qr_reports").snapshot.reports, complete.reports)
+        wait_for("UAV sees confirmation of its QR snapshot",
+                 lambda: uav.call("state", "qr_delivery") == Bool(True))
 
         uav_bridge.close()
         wait_for("UGV observes that the UAV link is offline", lambda: not link_online(ugv, "uav"))
+        self.assertFalse(ugv.call("state", "uav").connected)
         self.assertEqual(ugv.call("get_qr_reports").snapshot.reports, complete.reports)
+        self.assertEqual(ugv.call("state", "qr_delivery"), Bool(True))
+        upload(ugv, "upload_qr_info", QrInfo.TARGET_QR, "目标 v3 while offline")
+        expected_infos[QrInfo.TARGET_QR] = "目标 v3 while offline"
+        wait_for("a newer snapshot clears the previous confirmation",
+                 lambda: ugv.call("state", "qr_delivery") == Bool(False))
         launch("uav", uav_port, ugv_port, uav_env, "uav-restarted")
         uav.call("wait", "get_qr_info", "upload_qr_report")
         wait_for("restarted UAV retrieves the same QR instructions", check_infos)
@@ -337,6 +351,9 @@ class RosIntegrationTest(unittest.TestCase):
         )
 
     def check_state_exchange(self, ugv, uav):
+        from mavros_msgs.msg import State
+        from slicer_interfaces.msg import UgvStatus
+
         stamp = rospy.Time(100, 123456789)
         ugv_status = UgvStatus(
             base_online=True, phase=UgvStatus.STOPPING, hold=True, stop_valid=True, stopped=True,

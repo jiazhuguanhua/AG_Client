@@ -16,6 +16,8 @@ class Inventory:
             if any(self._entries.get(kind) != entry for kind, entry in updates.items()):
                 self._entries.update(updates)
                 self._version = uuid4().hex
+                return True
+            return False
 
     def snapshot(self):
         with self._lock:

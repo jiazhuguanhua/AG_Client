@@ -46,7 +46,9 @@ rosrun ag_ugv ag_tool.py
 
 飞机报告 `QrReport` 的类别为 `TARGET_QR=0`、`REPORT_QR_1=1`、`REPORT_QR_2=2`。字段包含 UTF-8 内容、扫描时间 `scanned_at`、WGS84 度数经纬度、飞机本地坐标 `local_position`（米与坐标系名）和 `sensor_msgs/CompressedImage` 照片。模拟点可以留空照片。扫描时间留空时取飞机桥收到报告的时间。
 
-地面上传接受 `kind` 与 `content`，类别为 `TARGET_QR=0` 或 `REPORT_QR=1`。桥在 `QrInfo.scanned_at` 中填写收件时间。上传结果 `accepted=true` 表示本机缓存已更新。确认到达可在对端读取服务核对。
+地面上传接受 `kind` 与 `content`，类别为 `TARGET_QR=0` 或 `REPORT_QR=1`。桥在 `QrInfo.scanned_at` 中填写收件时间。上传结果 `accepted=true` 表示本机已接受提交。
+
+两端的二维码工具都可用菜单 `5` 查询接收确认。发送端在本机发布锁存的 `/ag_ugv/qr_delivery_confirmed` 或 `/ag_uav/qr_delivery_confirmed`（`std_msgs/Bool`）。接收端缓存快照后，下一次轮询携带该快照的 HTTP ETag。发送端看到当前版本的 ETag 后发布 `true`。新快照产生时变回 `false`，直到收到新版本确认。`false` 表示尚未收到确认，可能是数据尚未到达，也可能是对端缓存后、确认回来前断链。
 
 ```bash
 rosservice call /ag_ugv/upload_qr_info "{kind: 0, content: 'TARGET-123'}"
@@ -54,7 +56,7 @@ rosservice call /ag_ugv/get_qr_reports
 rosservice call /ag_uav/get_qr_info
 ```
 
-服务读取即时返回，每次都可读到完整缓存，读取后数据仍留在桥进程内。同一类别的新数据覆盖该类别旧值。重启清空本机缓存与计时，对端仍保有的数据可在链路连通后取回。
+服务读取即时返回，每次都可读到完整缓存，读取后数据仍留在桥进程内。空地断开后，UGV 的行为树仍可调用 `/ag_ugv/get_qr_reports` 使用已收到的扫码结果。同一类别的新数据覆盖该类别旧值。重启清空本机缓存、确认状态与计时，对端仍保有的数据可在链路连通后取回。
 
 UGV 桥从启动时开始计时，`qr_timeout_s` 默认 999 分钟（59940 秒），可在启动时用秒数覆盖。读取服务始终返回当前已到达的报告。
 
@@ -80,7 +82,7 @@ UGV 桥从启动时开始计时，`qr_timeout_s` 默认 999 分钟（59940 秒�
 
 例如 `roslaunch ag_uav uav.launch state_topic:=/uav1/mavros/state`。话题类型需与表中一致。`state_hz` 调整采集输出频率，`input_timeout_s` 调整原始输入的新鲜度，`source_timeout_s` 调整桥检测状态采集停更的时间。测试时可用 `start_state:=false` 关闭原始输入采集，向本地的 `/ag_uav/source_state` 或 `/ag_ugv/source_state` 注入 `ag_uav/DeviceState`。
 
-UAV 转发 MAVROS 飞行模式、连接、解锁、引导、手动输入和 `system_status`，从本地位姿四元数计算 ENU 朝向。UGV 转发导航阶段、底盘连接、急停、Hold、停稳、人工接管和 GNSS 类型，位置与 ENU 朝向使用 `UgvStatus` 的有效字段。ENU 朝向单位为弧度，东向为零，逆时针为正。桥在对端不可达时把 `link_online` 置为 false，可结合各字段的有效标志识别历史显示值。
+UAV 转发 MAVROS 飞行模式、连接、解锁、引导、手动输入和 `system_status`，从本地位姿四元数计算 ENU 朝向。UGV 转发导航阶段、底盘连接、急停、Hold、停稳、人工接管和 GNSS 类型，位置与 ENU 朝向使用 `UgvStatus` 的有效字段。ENU 朝向单位为弧度，东向为零，逆时针为正。桥在对端不可达时把对端的 `link_online` 和 `connected` 都置为 `false`，其他遥测值保留最后收到的数据。恢复通信后，从对端的新状态更新 `connected`。
 
 ## 本机测试
 

@@ -7,6 +7,7 @@ import time
 
 import rospy
 from sensor_msgs.msg import CompressedImage
+from std_msgs.msg import Bool
 
 from ag_uav.msg import DeviceState, QrInfo, QrReport, QrReports
 from ag_uav.srv import GetQrInfo, GetQrReports, UploadQrInfo, UploadQrReport
@@ -138,6 +139,14 @@ class Operator:
             else:
                 print_state(vehicle, state)
 
+    def read_delivery(self):
+        confirmation = rospy.wait_for_message(
+            f"{self.namespace}/qr_delivery_confirmed", Bool, timeout=self.timeout)
+        if confirmation.data:
+            print("对端已确认缓存本端最新二维码")
+        else:
+            print("暂无对端接收确认")
+
     def read_reports(self):
         snapshot = self.service("get_qr_reports", GetQrReports).snapshot
         print("汇总 {}".format(REPORT_STATUS.get(snapshot.status, snapshot.status)))
@@ -195,6 +204,8 @@ class Operator:
     @staticmethod
     def show_upload(result):
         print("{} {}".format("本端已接收" if result.accepted else "本端拒绝", result.message))
+        if result.accepted:
+            print("菜单 5 可查看对端接收确认")
 
     def run(self):
         if self.role == "ugv":
@@ -209,6 +220,7 @@ class Operator:
                 "3": ("模拟 TARGET_QR 扫码", lambda: self.send_report(simulated=True)),
             }
         menu["4"] = ("查看双方状态和位置", self.read_states)
+        menu["5"] = ("查看二维码接收确认", self.read_delivery)
         title = "地面端" if self.role == "ugv" else "空端"
         while not rospy.is_shutdown():
             print("\n{}二维码工具".format(title))

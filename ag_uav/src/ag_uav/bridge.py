@@ -5,6 +5,7 @@ from threading import Event, Lock, Thread
 from time import monotonic
 
 import rospy
+from std_msgs.msg import Bool
 
 from .inventory import Inventory, missing_mask
 from .msg import DeviceState, QrInfo, QrInfos, QrReport, QrReports
@@ -34,6 +35,8 @@ class Bridge:
         self.qr_deadline = monotonic() + float(rospy.get_param("~qr_timeout_s", QR_TIMEOUT_S))
         self.outgoing = Inventory()
         self.incoming = Inventory()
+        self.delivery_lock = Lock()
+        self.delivery_confirmed = False
         self.stop = Event()
         self.state_lock = Lock()
         self.source_state = DeviceState()
@@ -45,6 +48,8 @@ class Bridge:
         self.local_state_pub = rospy.Publisher(f"~{role}_state", DeviceState, queue_size=1, latch=True)
         self.peer_state_pub = rospy.Publisher(f"~{self.peer_role}_state", DeviceState, queue_size=1, latch=True)
         self.source_sub = rospy.Subscriber("~source_state", DeviceState, self.update_source, queue_size=1)
+        self.delivery_pub = rospy.Publisher("~qr_delivery_confirmed", Bool, queue_size=1, latch=True)
+        self.delivery_pub.publish(False)
         if role == "uav":
             self.services = [
                 rospy.Service("~upload_qr_report", UploadQrReport, self.upload_report),
@@ -66,7 +71,7 @@ class Bridge:
             return UploadQrReportResponse(False, "二维码内容为空")
         if report.scanned_at.is_zero():
             report.scanned_at = rospy.Time.now()
-        self.outgoing.store([report])
+        self.store_outgoing(report)
         return UploadQrReportResponse(True, "已缓存，等待对端取回")
 
     def upload_info(self, request):
@@ -74,8 +79,23 @@ class Bridge:
             return UploadQrInfoResponse(False, "未知的二维码类别")
         if not request.content:
             return UploadQrInfoResponse(False, "二维码内容为空")
-        self.outgoing.store([QrInfo(kind=request.kind, content=request.content, scanned_at=rospy.Time.now())])
+        self.store_outgoing(QrInfo(kind=request.kind, content=request.content, scanned_at=rospy.Time.now()))
         return UploadQrInfoResponse(True, "已缓存，等待对端取回")
+
+    def store_outgoing(self, entry):
+        with self.delivery_lock:
+            if self.outgoing.store([entry]):
+                self.delivery_confirmed = False
+                self.delivery_pub.publish(False)
+
+    def confirm_delivery(self, path, etag):
+        if path != QR_PATH:
+            return
+        with self.delivery_lock:
+            revision, entries = self.outgoing.snapshot()
+            if entries and etag == f'"{revision}"' and not self.delivery_confirmed:
+                self.delivery_confirmed = True
+                self.delivery_pub.publish(True)
 
     def read_info(self, _request):
         _, infos = self.incoming.snapshot()
@@ -136,6 +156,7 @@ class Bridge:
                 if self.peer_state.link_online:
                     rospy.logwarn("空地链路中断，对端 %s", self.peer_role)
                 self.peer_state.link_online = False
+                self.peer_state.connected = False
             else:
                 if not self.peer_state.link_online:
                     rospy.loginfo("空地链路已连接，对端 %s", self.peer_role)
@@ -154,6 +175,7 @@ class Bridge:
             else:
                 if snapshot is not None:
                     self.incoming.store(snapshot.infos if self.role == "uav" else snapshot.reports)
+                # The next request acknowledges this revision only after local caching.
                 etag = new_etag
             if self.role == "ugv":
                 self.publish_reports()
@@ -163,7 +185,8 @@ class Bridge:
         return fetch(self.peer_address, self.request_timeout, path, message_type, etag)
 
     def run(self):
-        server = serve(self.local_address, {STATE_PATH: self.export_state, QR_PATH: self.export_qr})
+        server = serve(self.local_address, {STATE_PATH: self.export_state, QR_PATH: self.export_qr},
+                       on_not_modified=self.confirm_delivery)
         rospy.loginfo("空地桥监听 %s:%d，对端 %s:%d", *self.local_address, *self.peer_address)
         threads = [Thread(target=poll, daemon=True) for poll in (self.poll_state, self.poll_qr)]
         for thread in threads:

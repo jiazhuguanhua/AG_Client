@@ -13,7 +13,7 @@ QR_PATH = "/ag/v1/qr"
 TRANSFER_ERRORS = (OSError, HTTPException, DeserializationError)
 
 
-def serve(address, routes):
+def serve(address, routes, on_not_modified=None):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             provider = routes.get(self.path)
@@ -23,6 +23,8 @@ def serve(address, routes):
 
             etag, message = provider()
             if etag and etag == self.headers.get("If-None-Match"):
+                if on_not_modified is not None:
+                    on_not_modified(self.path, etag)
                 self.send_response(304)
                 self.send_header("ETag", etag)
                 self.end_headers()

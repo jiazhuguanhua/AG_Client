@@ -1,0 +1,34 @@
+<launch>
+  <arg name="bind_ip" default="0.0.0.0"/>
+  <arg name="port" default="17930"/>
+  <arg name="peer_ip" default="192.168.10.33"/>
+  <arg name="peer_port" default="17930"/>
+  <arg name="poll_hz" default="2.0"/>
+  <arg name="connect_timeout_s" default="1.0"/>
+  <arg name="source_timeout_s" default="3.0"/>
+  <arg name="start_state" default="true"/>
+  <arg name="state_topic" default="/mavros/state"/>
+  <arg name="global_position_topic" default="/mavros/global_position/global"/>
+  <arg name="local_position_topic" default="/mavros/local_position/pose"/>
+  <arg name="input_timeout_s" default="3.0"/>
+  <arg name="state_hz" default="2.0"/>
+
+  <node pkg="ag_uav" type="ag_uav_bridge.py" name="ag_uav" output="screen" required="true">
+    <param name="bind_ip" value="$(arg bind_ip)" type="str"/>
+    <param name="port" value="$(arg port)" type="int"/>
+    <param name="peer_ip" value="$(arg peer_ip)" type="str"/>
+    <param name="peer_port" value="$(arg peer_port)" type="int"/>
+    <param name="poll_hz" value="$(arg poll_hz)" type="double"/>
+    <param name="connect_timeout_s" value="$(arg connect_timeout_s)" type="double"/>
+    <param name="source_timeout_s" value="$(arg source_timeout_s)" type="double"/>
+  </node>
+
+  <node if="$(arg start_state)" pkg="ag_uav" type="uav_state_node.py" name="ag_uav_state" output="screen">
+    <param name="state_topic" value="$(arg state_topic)"/>
+    <param name="global_position_topic" value="$(arg global_position_topic)"/>
+    <param name="local_position_topic" value="$(arg local_position_topic)"/>
+    <param name="input_timeout_s" value="$(arg input_timeout_s)" type="double"/>
+    <param name="state_hz" value="$(arg state_hz)" type="double"/>
+    <param name="output_topic" value="ag_uav/source_state"/>
+  </node>
+</launch>

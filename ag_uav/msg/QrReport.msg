@@ -1,0 +1,10 @@
+uint8 TARGET_QR=0
+uint8 REPORT_QR_1=1
+uint8 REPORT_QR_2=2
+uint8 kind
+string content
+time scanned_at
+float64 latitude_deg
+float64 longitude_deg
+geometry_msgs/PointStamped local_position
+sensor_msgs/CompressedImage photo

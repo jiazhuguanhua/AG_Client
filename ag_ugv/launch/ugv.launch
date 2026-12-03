@@ -1,0 +1,32 @@
+<launch>
+  <arg name="bind_ip" default="0.0.0.0"/>
+  <arg name="port" default="17930"/>
+  <arg name="peer_ip" default="192.168.10.32"/>
+  <arg name="peer_port" default="17930"/>
+  <arg name="poll_hz" default="2.0"/>
+  <arg name="connect_timeout_s" default="1.0"/>
+  <arg name="source_timeout_s" default="3.0"/>
+  <arg name="qr_timeout_s" default="600.0"/>
+  <arg name="start_state" default="true"/>
+  <arg name="status_topic" default="/ugv/status"/>
+  <arg name="input_timeout_s" default="3.0"/>
+  <arg name="state_hz" default="2.0"/>
+
+  <node pkg="ag_ugv" type="ag_ugv_bridge.py" name="ag_ugv" output="screen" required="true">
+    <param name="bind_ip" value="$(arg bind_ip)" type="str"/>
+    <param name="port" value="$(arg port)" type="int"/>
+    <param name="peer_ip" value="$(arg peer_ip)" type="str"/>
+    <param name="peer_port" value="$(arg peer_port)" type="int"/>
+    <param name="poll_hz" value="$(arg poll_hz)" type="double"/>
+    <param name="connect_timeout_s" value="$(arg connect_timeout_s)" type="double"/>
+    <param name="source_timeout_s" value="$(arg source_timeout_s)" type="double"/>
+    <param name="qr_timeout_s" value="$(arg qr_timeout_s)" type="double"/>
+  </node>
+
+  <node if="$(arg start_state)" pkg="ag_ugv" type="ugv_state_node.py" name="ag_ugv_state" output="screen">
+    <param name="status_topic" value="$(arg status_topic)"/>
+    <param name="input_timeout_s" value="$(arg input_timeout_s)" type="double"/>
+    <param name="state_hz" value="$(arg state_hz)" type="double"/>
+    <param name="output_topic" value="ag_ugv/source_state"/>
+  </node>
+</launch>

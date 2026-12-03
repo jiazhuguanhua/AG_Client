@@ -1,0 +1,5 @@
+uint8 kind
+string content
+---
+bool accepted
+string message

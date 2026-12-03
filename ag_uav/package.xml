@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>ag_uav</name>
+  <version>0.1.0</version>
+  <description>UAV bridge, telemetry collector, and shared air-ground interfaces.</description>
+  <maintainer email="jiazhuguanhua@users.noreply.github.com">Codex</maintainer>
+  <license>Proprietary</license>
+  <buildtool_depend>catkin</buildtool_depend>
+  <build_depend>message_generation</build_depend>
+  <depend>geometry_msgs</depend>
+  <depend>rospy</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <exec_depend>message_runtime</exec_depend>
+  <exec_depend>mavros_msgs</exec_depend>
+</package>

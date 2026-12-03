@@ -1,0 +1,1 @@
+QrInfo[] infos

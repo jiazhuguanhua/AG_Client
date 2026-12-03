@@ -1,0 +1,4 @@
+QrReport report
+---
+bool accepted
+string message

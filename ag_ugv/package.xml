@@ -8,7 +8,6 @@
   <buildtool_depend>catkin</buildtool_depend>
   <depend>ag_uav</depend>
   <depend>rospy</depend>
-  <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>slicer_interfaces</exec_depend>
   <exec_depend>python3-pil</exec_depend>
   <exec_depend>python3-pil-imagetk</exec_depend>

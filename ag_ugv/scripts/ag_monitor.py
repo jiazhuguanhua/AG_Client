@@ -27,9 +27,9 @@ STALE_SECONDS = 3
 ROLES = ("uav", "ugv")
 VEHICLES = {"uav": ("无人机", BLUE), "ugv": ("无人车", GREEN)}
 QR_CARDS = (
-    (QrReport.REPORT_QR_1, "REPORT_QR_1", GREEN, "#e9f5ee"),
-    (QrReport.REPORT_QR_2, "REPORT_QR_2", GREEN, "#e9f5ee"),
-    (QrReport.TARGET_QR, "TARGET_QR", BLUE, "#eaf3fd"),
+    (QrReport.REPORT_QR_1, "REPORT_QR_1", "#16734c", "#105638"),
+    (QrReport.REPORT_QR_2, "REPORT_QR_2", "#16734c", "#105638"),
+    (QrReport.TARGET_QR, "TARGET_QR", "#1b60ad", "#144986"),
 )
 QR_STATUS = {
     QrReports.WAITING_MSG: ("等待上报", MUTED),
@@ -85,27 +85,27 @@ def grid_step(units):
 
 
 class ReportCard:
-    def __init__(self, parent, name, accent, image_background):
-        frame = tk.Frame(parent, bg=PANEL)
+    def __init__(self, parent, name, background, image_background):
+        frame = tk.Frame(parent, bg=background)
         frame.pack(fill="both", expand=True, pady=(0, 10))
-        tk.Frame(frame, bg=accent, width=4).pack(side="left", fill="y")
 
         preview_frame = tk.Frame(frame, bg=image_background, width=184, height=124)
         preview_frame.pack(side="left", fill="y", padx=(10, 12), pady=10)
         preview_frame.pack_propagate(False)
-        self.preview = label(preview_frame, "未上传照片", color=accent, background=image_background)
+        self.preview = label(preview_frame, "未上传照片", size=13, color=PANEL,
+                             background=image_background)
         self.preview.configure(anchor="center")
         self.preview.pack(fill="both", expand=True)
         self.image = None
         self.report = None
 
-        details = tk.Frame(frame, bg=PANEL)
+        details = tk.Frame(frame, bg=background)
         details.pack(side="left", fill="both", expand=True, pady=7, padx=(0, 10))
-        label(details, name, size=13, color=accent, bold=True).pack(fill="x")
-        self.metadata = label(details, "未收到", size=10, color=MUTED)
+        label(details, name, size=17, color=PANEL, background=background, bold=True).pack(fill="x")
+        self.metadata = label(details, "未收到", size=12, color=PANEL, background=background)
         self.metadata.pack(fill="x")
-        self.content = tk.Text(details, height=2, width=15, wrap="char", bg=PANEL,
-                               fg=TEXT, font=(FONT, 11), borderwidth=0,
+        self.content = tk.Text(details, height=2, width=15, wrap="char", bg=background,
+                               fg=PANEL, font=(FONT, 14), borderwidth=0,
                                highlightthickness=0, padx=0, pady=0, state="disabled")
         self.content.pack(fill="x", pady=(4, 0))
 
@@ -243,11 +243,11 @@ class Monitor:
         reports.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
         reports_header = tk.Frame(reports, bg=BACKGROUND)
         reports_header.pack(fill="x", pady=(0, 7))
-        label(reports_header, "扫码上报", size=14, background=BACKGROUND, bold=True).pack(side="left")
-        self.summary = label(reports_header, "等待扫码汇总", color=MUTED, background=BACKGROUND)
+        label(reports_header, "扫码上报", size=16, background=BACKGROUND, bold=True).pack(side="left")
+        self.summary = label(reports_header, "等待扫码汇总", size=12, color=MUTED, background=BACKGROUND)
         self.summary.pack(side="right")
-        self.cards = {kind: ReportCard(reports, name, accent, background)
-                      for kind, name, accent, background in QR_CARDS}
+        self.cards = {kind: ReportCard(reports, name, background, image_background)
+                      for kind, name, background, image_background in QR_CARDS}
 
         right = tk.Frame(body, bg=PANEL)
         right.grid(row=0, column=1, sticky="nsew", pady=(0, 10))

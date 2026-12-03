@@ -26,9 +26,11 @@ roslaunch ag_ugv ugv.launch
 # UGV 的监视器
 rosrun ag_ugv ag_monitor.py
 
-# 本机交互工具，在对应的 ROS master 下启动
-rosrun ag_ugv ag_tool.py ugv
-rosrun ag_ugv ag_tool.py uav
+# 飞机交互工具，在 UAV 的 ROS master 下启动
+rosrun ag_uav ag_tool.py
+
+# 地面交互工具，在 UGV 的 ROS master 下启动
+rosrun ag_ugv ag_tool.py
 ```
 
 两端默认使用 TCP 17930。用 `peer_ip:=...` 指定对端 IP，用 `port:=...` 和 `peer_port:=...` 修改本端监听端口与对端端口。`bind_ip` 默认 `0.0.0.0`，可指定本机电台 IP。可覆盖 `poll_hz`（默认 2 Hz）和 `connect_timeout_s`（默认 1.0 秒）。报文用 HTTP 承载 ROS 二进制快照。链路恢复后继续轮询，二维码快照发生变化才重传。
@@ -54,7 +56,7 @@ rosservice call /ag_uav/get_qr_info
 
 服务读取即时返回，每次都可读到完整缓存，读取后数据仍留在桥进程内。同一类别的新数据覆盖该类别旧值。重启清空本机缓存与计时，对端仍保有的数据可在链路连通后取回。
 
-UGV 桥从启动时开始计时，`qr_timeout_s` 默认 600 秒，可在启动时覆盖。读取服务始终返回当前已到达的报告。
+UGV 桥从启动时开始计时，`qr_timeout_s` 默认 999 分钟（59940 秒），可在启动时用秒数覆盖。读取服务始终返回当前已到达的报告。
 
 | 状态 | 判定 |
 | --- | --- |

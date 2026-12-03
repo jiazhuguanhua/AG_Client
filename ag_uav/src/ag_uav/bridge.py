@@ -16,6 +16,7 @@ from .transport import QR_PATH, STATE_PATH, TRANSFER_ERRORS, fetch, serve
 
 
 PORT = 17930
+QR_TIMEOUT_S = 999 * 60
 RADIO_IP = {"uav": "192.168.10.32", "ugv": "192.168.10.33"}
 
 
@@ -30,7 +31,7 @@ class Bridge:
         self.request_timeout = float(rospy.get_param("~connect_timeout_s", 1.0))
         self.period = 1.0 / float(rospy.get_param("~poll_hz", 2.0))
         self.source_timeout = float(rospy.get_param("~source_timeout_s", 3.0))
-        self.qr_deadline = monotonic() + float(rospy.get_param("~qr_timeout_s", 600.0))
+        self.qr_deadline = monotonic() + float(rospy.get_param("~qr_timeout_s", QR_TIMEOUT_S))
         self.outgoing = Inventory()
         self.incoming = Inventory()
         self.stop = Event()

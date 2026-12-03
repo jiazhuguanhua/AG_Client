@@ -6,7 +6,7 @@
   <arg name="poll_hz" default="2.0"/>
   <arg name="connect_timeout_s" default="1.0"/>
   <arg name="source_timeout_s" default="3.0"/>
-  <arg name="qr_timeout_s" default="600.0"/>
+  <arg name="qr_timeout_s" default="59940.0"/>
   <arg name="start_state" default="true"/>
   <arg name="status_topic" default="/ugv/status"/>
   <arg name="input_timeout_s" default="3.0"/>
